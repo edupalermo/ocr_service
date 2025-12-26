@@ -65,4 +65,6 @@ def ocr_png(
         with open(text_path, "r", encoding="utf-8", errors="replace") as f:
             text = f.read().rstrip()
 
+        print(f"OCR result: {text}", flush=True)            
+
     return {"text": text}
