@@ -4,8 +4,9 @@ import io
 import os
 import subprocess
 import tempfile
+from typing import Optional
 
-app = FastAPI(title="Tesseract OCR Service", version="1.0")
+app = FastAPI(title="Tesseract OCR Service", version="1.1")
 
 @app.get("/health")
 def health():
@@ -14,8 +15,13 @@ def health():
 @app.post("/ocr")
 def ocr_png(
         file: UploadFile = File(...),
-        lang: str = Query("eng", description="Tesseract language, e.g. eng, deu, por"),
+        lang: str = Query("eng", description="Tesseract language, e.g. eng"),
         psm: int = Query(6, ge=0, le=13, description="Page segmentation mode (0..13)"),
+        whitelist: Optional[str] = Query(
+            None,
+            description="Optional whitelist of allowed characters (tessedit_char_whitelist). "
+                        "Example: ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        ),
 ):
     # Basic validation
     if file.content_type not in ("image/png", "application/octet-stream"):
@@ -23,13 +29,12 @@ def ocr_png(
 
     data = file.file.read()
 
-    # Validate it's an image (catches many bad uploads)
+    # Validate it's an image
     try:
         Image.open(io.BytesIO(data)).verify()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid image data.")
 
-    # Write to temp file and OCR
     with tempfile.TemporaryDirectory() as td:
         in_path = os.path.join(td, "input.png")
         out_base = os.path.join(td, "out")
@@ -45,7 +50,11 @@ def ocr_png(
             "--psm", str(psm),
         ]
 
-        # If language isn't installed, Tesseract exits non-zero.
+        # Add whitelist if provided
+        if whitelist is not None and whitelist != "":
+            # Pass it as a single argument to avoid shell-escaping issues (we don't use shell=True).
+            cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
+
         try:
             subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except subprocess.CalledProcessError as e:
@@ -54,6 +63,6 @@ def ocr_png(
 
         text_path = out_base + ".txt"
         with open(text_path, "r", encoding="utf-8", errors="replace") as f:
-            text = f.read()
+            text = f.read().rstrip()
 
     return {"text": text}
